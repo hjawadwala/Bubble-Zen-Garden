@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bubble Zen Garden</title>
+    <style>
+        body { margin: 0; background: linear-gradient(to bottom, #87CEEB, #98D8C8); font-family: Arial, sans-serif; overflow: hidden; }
+        canvas { display: block; cursor: pointer; }
+        #ui { position: absolute; top: 20px; left: 20px; color: white; font-size: 24px; text-shadow: 2px 2px 4px rgba(0,0,0,0.5); }
+        #instructions { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); color: white; text-align: center; font-size: 18px; text-shadow: 2px 2px 4px rgba(0,0,0,0.5); }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="ui">Zen Score: <span id="score">0</span></div>
+    <div id="instructions">🌈 Click to plant bubbles! Pop them for sparkles! ✨</div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        let bubbles = [];
+        let particles = [];
+        let score = 0;
+        let audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        class Bubble {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = 10 + Math.random() * 20;
+                this.vy = -0.5 - Math.random() * 0.5;
+                this.vx = (Math.random() - 0.5) * 0.2;
+                this.color = `hsl(${Math.random() * 360}, 70%, 60%)`;
+                this.growSpeed = 0.02 + Math.random() * 0.03;
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.radius += this.growSpeed;
+                this.vy *= 0.99; // Slow float
+                if (this.y + this.radius < 0) this.reset();
+            }
+            draw() {
+                const gradient = ctx.createRadialGradient(this.x, this.y - this.radius / 2, 0, this.x, this.y, this.radius);
+                gradient.addColorStop(0, this.color);
+                gradient.addColorStop(1, 'rgba(255,255,255,0.3)');
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+            reset() {
+                this.x = Math.random() * canvas.width;
+                this.y = canvas.height + this.radius;
+            }
+            pop() {
+                playPopSound();
+                for (let i = 0; i < 10; i++) {
+                    particles.push(new Particle(this.x, this.y, this.color));
+                }
+                score += Math.floor(this.radius * 2);
+                document.getElementById('score').textContent = score;
+                // Chain reaction
+                bubbles.forEach(b => {
+                    const dist = Math.hypot(b.x - this.x, b.y - this.y);
+                    if (dist < 80 && Math.random() > 0.5) b.pop();
+                });
+            }
+        }
+
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 10;
+                this.vy = (Math.random() - 0.5) * 10;
+                this.life = 1;
+                this.color = color;
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vy += 0.1; // Gravity
+                this.life -= 0.02;
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.life;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        function playPopSound() {
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            oscillator.frequency.setValueAtTime(800, audioCtx.currentTime);
+            oscillator.frequency.exponentialRampToValueAtTime(400, audioCtx.currentTime + 0.1);
+            gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+            oscillator.start(audioCtx.currentTime);
+            oscillator.stop(audioCtx.currentTime + 0.2);
+        }
+
+        function animate() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Auto-plant bubbles occasionally for zen
+            if (Math.random() < 0.01 && bubbles.length < 20) {
+                bubbles.push(new Bubble(Math.random() * canvas.width, canvas.height));
+            }
+
+            bubbles.forEach((b, i) => {
+                b.update();
+                b.draw();
+                if (b.radius > 100) b.pop(); // Auto-pop big ones
+            });
+            particles.forEach((p, i) => {
+                p.update();
+                p.draw();
+                if (p.life <= 0) particles.splice(i, 1);
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            // Plant new bubble
+            bubbles.push(new Bubble(x, y));
+            // Check pops
+            bubbles.forEach(b => {
+                const dist = Math.hypot(b.x - x, b.y - y);
+                if (dist < b.radius) b.pop();
+            });
+        });
+
+        // Touch support
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const touch = e.touches[0];
+            const rect = canvas.getBoundingClientRect();
+            const x = touch.clientX - rect.left;
+            const y = touch.clientY - rect.top;
+            bubbles.push(new Bubble(x, y));
+            bubbles.forEach(b => {
+                const dist = Math.hypot(b.x - x, b.y - y);
+                if (dist < b.radius) b.pop();
+            });
+        });
+
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+
+        // Start zen mode
+        animate();
+        // Initial bubbles
+        for (let i = 0; i < 5; i++) setTimeout(() => bubbles.push(new Bubble(Math.random() * canvas.width, canvas.height)), i * 500);
+    </script>
+</body>
+</html>
